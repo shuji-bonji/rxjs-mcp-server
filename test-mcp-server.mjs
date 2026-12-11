@@ -8,6 +8,8 @@ import { spawn } from 'child_process';
 
 const server = spawn('node', ['dist/index.js'], {
   stdio: ['pipe', 'pipe', 'pipe'],
+  // execute_stream is opt-in from 0.6.0; this script calls it.
+  env: { ...process.env, RXJS_MCP_ENABLE_EXECUTE_STREAM: '1' },
 });
 
 let responseBuffer = '';

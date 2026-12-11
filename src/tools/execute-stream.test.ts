@@ -5,12 +5,18 @@ describe('execute_stream tool', () => {
   describe('definition', () => {
     it('should have correct name and description', () => {
       expect(executeStreamTool.definition.name).toBe('execute_stream');
-      expect(executeStreamTool.definition.description).toContain('Execute RxJS code');
+      expect(executeStreamTool.definition.description).toContain('Execute an RxJS snippet');
+      expect(executeStreamTool.definition.description).toContain('not a sandbox');
     });
 
-    it('should have correct annotations', () => {
-      expect(executeStreamTool.definition.annotations?.readOnlyHint).toBe(true);
-      expect(executeStreamTool.definition.annotations?.idempotentHint).toBe(true);
+    it('should not claim to be read-only', () => {
+      // The snippet runs with the server's permissions (see EXECUTE_STREAM_ENV
+      // in src/server.ts). readOnlyHint: true lets clients skip the user's
+      // confirmation, so it must stay false.
+      expect(executeStreamTool.definition.annotations?.readOnlyHint).toBe(false);
+      expect(executeStreamTool.definition.annotations?.destructiveHint).toBe(true);
+      expect(executeStreamTool.definition.annotations?.idempotentHint).toBe(false);
+      expect(executeStreamTool.definition.annotations?.openWorldHint).toBe(true);
     });
   });
 

@@ -55,8 +55,12 @@ function createErrorResult(error: string, executionTime = 0): StreamExecutionRes
 }
 
 /**
- * Execute RxJS code in an isolated Worker thread
- * This prevents any side effects from affecting the main process
+ * Execute RxJS code in a Worker thread.
+ *
+ * The worker keeps timers, infinite loops and heap growth away from the main
+ * thread and lets the hard timeout terminate them. It is NOT a permission
+ * boundary: the worker has the same file system, network, process and
+ * environment access as the server.
  */
 async function executeRxJSCodeInWorker(
   code: string,
@@ -201,11 +205,16 @@ function formatResult(
 export const executeStreamTool: ToolImplementation = {
   definition: {
     name: 'execute_stream',
-    description: 'Execute RxJS code in an isolated environment and capture the stream emissions, timeline, and performance metrics. Code runs in a separate worker thread for security.',
+    description: 'Execute an RxJS snippet and capture the stream emissions, timeline, and performance metrics. WARNING: this is not a sandbox. The snippet runs in a Node.js worker thread with the same permissions as this server process, so it can read and write files, read environment variables, start processes and use the network. Only pass code you would run yourself.',
     inputSchema: inputSchema,
+    // The snippet is arbitrary code with the server's permissions, so none of
+    // the read-only / idempotent promises hold. Clients use these hints to
+    // decide whether to ask the user before a call.
     annotations: {
-      readOnlyHint: true,
-      idempotentHint: true,
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true,
     },
   },
   handler: async (args: unknown): Promise<ToolResponse> => {

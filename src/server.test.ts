@@ -11,7 +11,10 @@
 import { describe, it, expect } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
-import { createServer } from './server.js';
+import { createServer, isExecuteStreamEnabled, EXECUTE_STREAM_ENV } from './server.js';
+
+const enabled = () => createServer({ enableExecuteStream: true });
+const disabled = () => createServer({ enableExecuteStream: false });
 
 async function connect(factory: () => McpServer): Promise<Client> {
   const handler = createMcpHandler(factory);
@@ -27,8 +30,8 @@ async function connect(factory: () => McpServer): Promise<Client> {
 }
 
 describe('MCP protocol surface', () => {
-  it('advertises all six tools with converted JSON Schemas', async () => {
-    const client = await connect(createServer);
+  it('advertises all six tools with converted JSON Schemas when execute_stream is enabled', async () => {
+    const client = await connect(enabled);
     const { tools } = await client.listTools();
 
     expect(tools.map((t) => t.name).sort()).toEqual([
@@ -49,7 +52,7 @@ describe('MCP protocol surface', () => {
   });
 
   it('keeps .describe() text in the advertised input schema', async () => {
-    const client = await connect(createServer);
+    const client = await connect(enabled);
     const { tools } = await client.listTools();
 
     const executeStream = tools.find((t) => t.name === 'execute_stream');
@@ -65,11 +68,11 @@ describe('MCP protocol surface', () => {
     await client.close();
   });
 
-  it('advertises the read-only annotations', async () => {
-    const client = await connect(createServer);
+  it('advertises the read-only annotations on every tool except execute_stream', async () => {
+    const client = await connect(enabled);
     const { tools } = await client.listTools();
 
-    for (const tool of tools) {
+    for (const tool of tools.filter((t) => t.name !== 'execute_stream')) {
       expect(tool.annotations?.readOnlyHint).toBe(true);
       expect(tool.annotations?.idempotentHint).toBe(true);
     }
@@ -77,10 +80,33 @@ describe('MCP protocol surface', () => {
     await client.close();
   });
 
+  it('does not advertise execute_stream as read-only', async () => {
+    const client = await connect(enabled);
+    const { tools } = await client.listTools();
+    const executeStream = tools.find((t) => t.name === 'execute_stream');
+
+    expect(executeStream?.annotations?.readOnlyHint).toBe(false);
+    expect(executeStream?.annotations?.destructiveHint).toBe(true);
+    expect(executeStream?.annotations?.idempotentHint).toBe(false);
+    expect(executeStream?.annotations?.openWorldHint).toBe(true);
+    expect(executeStream?.description).toContain('not a sandbox');
+
+    await client.close();
+  });
+
   it('reports the server instructions in the initialize response', async () => {
-    const client = await connect(createServer);
+    const client = await connect(disabled);
 
     expect(client.getInstructions()).toContain('It does NOT run the caller');
+    expect(client.getInstructions()).toContain(`${EXECUTE_STREAM_ENV}=1`);
+
+    await client.close();
+  });
+
+  it('says in the instructions that execute_stream is not a sandbox when enabled', async () => {
+    const client = await connect(enabled);
+
+    expect(client.getInstructions()).toContain('execute_stream is NOT a sandbox');
 
     await client.close();
   });
@@ -99,7 +125,7 @@ describe('MCP protocol surface', () => {
   });
 
   it('runs a stream through tools/call', async () => {
-    const client = await connect(createServer);
+    const client = await connect(enabled);
 
     const result = await client.callTool({
       name: 'execute_stream',
@@ -108,6 +134,44 @@ describe('MCP protocol surface', () => {
 
     const content = result.content as Array<{ type: string; text: string }>;
     expect(content[0].text).toContain('Values Emitted:** 3');
+
+    await client.close();
+  });
+});
+
+describe('execute_stream opt-in', () => {
+  it('is enabled only when the variable is exactly "1"', () => {
+    expect(isExecuteStreamEnabled({})).toBe(false);
+    expect(isExecuteStreamEnabled({ [EXECUTE_STREAM_ENV]: '' })).toBe(false);
+    expect(isExecuteStreamEnabled({ [EXECUTE_STREAM_ENV]: '0' })).toBe(false);
+    expect(isExecuteStreamEnabled({ [EXECUTE_STREAM_ENV]: 'true' })).toBe(false);
+    expect(isExecuteStreamEnabled({ [EXECUTE_STREAM_ENV]: '1' })).toBe(true);
+  });
+
+  it('does not advertise execute_stream when disabled', async () => {
+    const client = await connect(disabled);
+    const { tools } = await client.listTools();
+
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      'analyze_operators',
+      'detect_memory_leak',
+      'generate_marble',
+      'lint_rxjs',
+      'suggest_pattern',
+    ]);
+
+    await client.close();
+  });
+
+  it('refuses a call to execute_stream when disabled', async () => {
+    const client = await connect(disabled);
+
+    const result = await client.callTool({
+      name: 'execute_stream',
+      arguments: { code: 'return of(1, 2, 3);' },
+    }).catch((error: unknown) => ({ isError: true, error }));
+
+    expect(result.isError).toBe(true);
 
     await client.close();
   });

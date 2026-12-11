@@ -29,8 +29,9 @@ Execute, debug, and visualize RxJS streams directly from AI assistants like Clau
 
 ## Features
 
-### 🚀 Stream Execution
+### 🚀 Stream Execution (opt-in)
 
+- Disabled by default from v0.6.0. Enable with `RXJS_MCP_ENABLE_EXECUTE_STREAM=1` (see [Security](#security))
 - Execute RxJS code and capture emissions
 - Timeline visualization with timestamps
 - Memory usage tracking
@@ -132,9 +133,30 @@ Add to `~/.cursor/mcp.json`:
 }
 ```
 
+### Enabling execute_stream
+
+`execute_stream` is not registered unless the server is started with
+`RXJS_MCP_ENABLE_EXECUTE_STREAM=1`. Read [Security](#security) before enabling it.
+
+```json
+{
+  "mcpServers": {
+    "rxjs": {
+      "command": "npx",
+      "args": ["@shuji-bonji/rxjs-mcp"],
+      "env": { "RXJS_MCP_ENABLE_EXECUTE_STREAM": "1" }
+    }
+  }
+}
+```
+
 ## Available Tools
 
 ### execute_stream
+
+> **Opt-in.** Available only when the server is started with
+> `RXJS_MCP_ENABLE_EXECUTE_STREAM=1`. The code runs with the same permissions
+> as the server process. See [Security](#security).
 
 Execute RxJS code and capture stream emissions with timeline.
 
@@ -299,13 +321,30 @@ Claude: I'll show you the search typeahead pattern.
 
 ## Security
 
-The `execute_stream` tool runs user-provided code in an **isolated Worker thread** to prevent:
+`execute_stream` runs the code it receives with **the same permissions as the
+user who started this server**. The code can read and write files, read
+environment variables (API keys included), start processes and use the network.
+The worker thread it runs in keeps timers and infinite loops away from the main
+thread and is terminated on timeout, but it is **not a sandbox**: names such as
+`process` are hidden from the snippet only by name, and can be reached again
+through the `Function` constructor. Versions up to 0.5.3 described the worker as
+isolated from `process` and `fs`; that description was wrong.
 
-- Main process pollution
-- Resource leaks from infinite loops or timers
-- Access to sensitive Node.js APIs (process, fs, etc.)
+The code is written by the model, not by you. A model that reads an instruction
+planted in a web page, an issue or a document can be led to call
+`execute_stream` with code that sends your files elsewhere.
 
-Execution is forcefully terminated if it exceeds the configured timeout.
+For this reason, from v0.6.0:
+
+- `execute_stream` is **disabled by default** and is only registered when
+  `RXJS_MCP_ENABLE_EXECUTE_STREAM=1` is set.
+- Its annotations are `readOnlyHint: false`, `destructiveHint: true`,
+  `openWorldHint: true`, so that clients ask before each call. Earlier versions
+  declared `readOnlyHint: true`, which lets some clients run it without asking.
+
+If you enable it, keep your client's confirmation for this tool switched on,
+and prefer running the server as a user or in a container that has nothing
+you would not want read. The other five tools do not execute code.
 
 ## Development
 

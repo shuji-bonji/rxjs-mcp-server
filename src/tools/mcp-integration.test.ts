@@ -39,9 +39,10 @@ class McpStdioClient {
   private pending = new Map<number, (response: JsonRpcResponse) => void>();
   private nextId = 1;
 
-  constructor(serverPath: string) {
+  constructor(serverPath: string, env: NodeJS.ProcessEnv = {}) {
     this.server = spawn('node', [serverPath], {
       stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, ...env },
     });
 
     this.server.stdout.on('data', (chunk: Buffer) => {
@@ -108,7 +109,8 @@ describe('MCP Server Integration', () => {
   let client: McpStdioClient;
 
   beforeAll(async () => {
-    client = new McpStdioClient(SERVER_PATH);
+    // execute_stream is opt-in from 0.6.0; this suite exercises it.
+    client = new McpStdioClient(SERVER_PATH, { RXJS_MCP_ENABLE_EXECUTE_STREAM: '1' });
     await client.request('initialize', {
       protocolVersion: '2024-11-05',
       capabilities: {},
@@ -120,7 +122,23 @@ describe('MCP Server Integration', () => {
     client?.kill();
   });
 
-  it('lists all 6 tools', async () => {
+  it('does not list execute_stream when started without the opt-in variable', async () => {
+    const defaultClient = new McpStdioClient(SERVER_PATH, { RXJS_MCP_ENABLE_EXECUTE_STREAM: '' });
+    try {
+      await defaultClient.request('initialize', {
+        protocolVersion: '2024-11-05',
+        capabilities: {},
+        clientInfo: { name: 'vitest-integration', version: '1.0.0' },
+      });
+      const result = await defaultClient.request<ListToolsResult>('tools/list', {});
+      expect(result.tools.map((t) => t.name)).not.toContain('execute_stream');
+      expect(result.tools).toHaveLength(5);
+    } finally {
+      defaultClient.kill();
+    }
+  });
+
+  it('lists all 6 tools when execute_stream is enabled', async () => {
     const result = await client.request<ListToolsResult>('tools/list', {});
     const names = result.tools.map((t) => t.name).sort();
     expect(names).toEqual([

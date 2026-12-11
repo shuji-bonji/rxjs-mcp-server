@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-11
+
+`execute_stream` を既定で無効にした。**互換性のない変更**: これまで `execute_stream` を使っていた利用者は、環境変数 `RXJS_MCP_ENABLE_EXECUTE_STREAM=1` を設定するまで、このツールが一覧に出ない。
+
+### Security
+
+- **`execute_stream` に渡したコードは、サーバーと同じ権限で何でもできた** — 0.5.3 までの README とツールの説明は「isolated」「for security」と書き、`readOnlyHint: true` を付けていたが、実際にはファイルの読み書き、環境変数の読み取り、子プロセスの起動、ネットワーク通信ができた。理由は 2 つある。
+  - Worker スレッドは同じプロセスのスレッドで、権限は分けない。分けるのはヒープとイベントループだけ。
+  - `blockedGlobals` は `process` や `globalThis` を `new Function` の引数名で `undefined` に置き換えているだけで、`Function` コンストラクター（`Object.constructor` など）で作った関数はその引数を見ない。`fetch` と動的 `import()` は置き換えの対象にも入っていなかった。
+  拒否する名前を増やす方式では、`AsyncFunction` の constructor などの同種の経路を塞ぎきれないため、ツールを既定で登録しない形にした。stdio で使っていても、モデルが読んだ文書の中の指示に従って呼ぶ経路で成立する。
+
+### Changed
+
+- **`execute_stream` は `RXJS_MCP_ENABLE_EXECUTE_STREAM=1` のときだけ登録する** — 値は厳密に `1`。`true` や空文字では有効にならない。無効のときに `tools/call` で呼ぶと、SDK の「Tool execute_stream not found」になる。`createServer({ enableExecuteStream })` で上書きでき、テストはこれを使う。
+- **`execute_stream` のアノテーションを `readOnlyHint: false`、`destructiveHint: true`、`idempotentHint: false`、`openWorldHint: true` にした** — クライアントが `readOnlyHint` を見て確認を省くことがあるため。ほかの 5 ツールは変えていない。
+- **ツールの説明と `initialize` の `instructions` を実態に合わせた** — 説明は「not a sandbox」とサーバーと同じ権限で動くことを書く。`instructions` は、無効のときは有効にする方法を、有効のときはサンドボックスでないことを書く。以前の `instructions` にあった「no network」は誤りだったので消した。
+- README（英・日）の Security 節を書き直し、有効にする設定例を追加した。ソースのコメント（`execute-stream.ts`、`execute-stream-worker.ts`、`rxjs-context.ts`）の「isolated」「Dangerous globals」の記述も、権限の境界ではないことが分かる文に直した。
+
+### Added
+
+- `src/server.test.ts` に 5 ケース — 既定では `execute_stream` を一覧に出さないこと、無効のときの呼び出しが失敗すること、環境変数が厳密に `1` のときだけ有効になること、`execute_stream` が読み取り専用と宣言しないこと、`instructions` が有効・無効で書き分けられること。**`server.ts` の無効化の条件を外すと 2 件が落ちる**ことを確認済み。
+- `src/tools/mcp-integration.test.ts` に 1 ケース — ビルド済みのサーバーを環境変数なしで起動すると、ツールが 5 つで `execute_stream` を含まないこと。既存の統合テストと `test-mcp-server.mjs` は `RXJS_MCP_ENABLE_EXECUTE_STREAM=1` で起動する。
+- テストは 278 件から 284 件になった。
+
 ## [0.5.3] - 2026-09-02
 
 v0.5.2 をプラグイン経由で呼んで見つかった 1 件と、0.5.2 の Notes に残していた 2 件。

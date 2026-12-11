@@ -270,8 +270,11 @@ export const rxjsSymbols = {
 };
 
 /**
- * Safe globals for the execution context
- * These are the only non-RxJS APIs available in user code
+ * Globals passed to the snippet by name, besides the RxJS symbols.
+ *
+ * This is a convenience list, not an allow-list: the snippet can still reach
+ * every global (including `fetch` and dynamic `import()`), and through the
+ * `Function` constructor also `process`.
  */
 export const safeGlobals = {
   console: {
@@ -293,7 +296,10 @@ export const safeGlobals = {
 };
 
 /**
- * Dangerous globals that must be explicitly undefined
+ * Names shadowed with `undefined` so that a snippet does not pick them up by
+ * accident. This is NOT a security boundary: `Object.constructor('return
+ * process')()` returns the real `process`, because a function built by the
+ * `Function` constructor does not see these parameters.
  */
 export const blockedGlobals = {
   process: undefined,

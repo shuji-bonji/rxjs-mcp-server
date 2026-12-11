@@ -1,6 +1,10 @@
 /**
- * Worker thread for isolated RxJS code execution
- * This runs in a separate thread to prevent main process pollution
+ * Worker thread for RxJS code execution.
+ *
+ * Running in a separate thread keeps the snippet's globals, timers and heap
+ * away from the main thread. It does not limit what the snippet may do: the
+ * worker has the same permissions as the server process (see
+ * `EXECUTE_STREAM_ENV` in `src/server.ts`).
  */
 import { parentPort, workerData } from 'worker_threads';
 import { WorkerInput, WorkerResult } from '../types.js';
@@ -136,7 +140,7 @@ export function ensureReturn(code: string): string {
 }
 
 /**
- * Execute user-provided RxJS code in an isolated context
+ * Execute user-provided RxJS code with the RxJS symbols in scope
  */
 async function executeCode(input: WorkerInput): Promise<WorkerResult> {
   const result: WorkerResult = {
